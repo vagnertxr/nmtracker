@@ -1,8 +1,16 @@
 # Constela
 
-Constela é um conceito experimental de SaaS para controle pessoal de vínculos, dates, acordos relacionais e cuidado em redes não-monogâmicas e LGBTQIA+.
+Este repositório é um protótipo técnico destinado a estudar e demonstrar um modelo de dados em formato de grafo para representar vínculos pessoais, acordos relacionais e eventos temporais (dates). O objetivo principal é explorar representações simples e pesquisáveis de redes afetivas, suas invariantes topológicas e como visualizá-las de forma legível em interfaces client-side.
 
-Este repositório não é um produto final nem uma recomendação clínica, jurídica ou terapêutica. A aplicação é um protótipo navegável para demonstrar uma ideia de interface: uma planilha afetiva em que a pessoa usuária registra como ela se relaciona com cada vínculo.
+Pontos técnicos principais:
+
+- Modelo: grafo dirigido com nós tipados e arestas tipadas. Nós principais: `Eu` (raiz), `Pessoa` (vínculo direto), `Metamour` (nó externo sem perfil completo). Arestas: `direct` (Eu → Pessoa), `polyLink` (Pessoa ↔ Pessoa), `metamour` (Pessoa → Metamour).
+- Semântica: `PolyLink` carrega metadados (tipo de relação, contexto, tipologia estrutural como `trio`/`quarteto`/`rede de cuidado`) permitindo consultas por padrão topológico e por atributos de aresta.
+- Persistência: atualmente data é mantida em `localStorage` (modelo de protótipo). Não há backend nem sincronização; o repositório contém código e scripts para gerar um bundle estático com Vite.
+- Consultas: o protótipo prioriza consultas locais e derivadas (ex.: extrair metamores, enumerar polivínculos de dado tipo, listar subgrafos envolvendo um nó). Essas operações são explicitadas no README e demonstradas na UI de `Queries`.
+- Visualização: a interface usa um layout de força (d3-force) para posicionamento e SVG para renderização de nós/arestas com foco em legibilidade e interação (tooltips, seleção, isolamento de metamores).
+
+Leia a seção **Conceito** para a explicação em linguagem de produto e os casos de uso amigáveis; a parte acima resume as decisões técnicas e de modelagem investigadas por este protótipo.
 
 ## Conceito
 
