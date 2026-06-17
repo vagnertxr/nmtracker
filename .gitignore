@@ -1,0 +1,8 @@
+node_modules/
+dist/
+dist-local/
+release/
+.DS_Store
+.env
+.env.local
+npm-debug.log*
