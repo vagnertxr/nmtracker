@@ -696,6 +696,7 @@ export const App = () => {
             exportData={exportData}
             requestImport={() => importInputRef.current?.click()}
             resetMockup={resetMockup}
+            clearAllData={clearAllData}
           />
         )}
         {page === 'mapa' && (
@@ -729,7 +730,7 @@ export const App = () => {
             }}
           />
         )}
-        {page === 'rede' && <NetworkPage people={people} selectedId={selectedId} setSelectedId={setSelectedId} setPage={setPage} resetMockup={resetMockup} />}
+        {page === 'rede' && <NetworkPage people={people} selectedId={selectedId} setSelectedId={setSelectedId} setPage={setPage} />}
         {page === 'consultas' && <QueriesPage people={people} />}
         {page === 'perfis' && selectedPerson && (
           <ProfilesPage people={people} selectedPerson={selectedPerson} setSelectedId={setSelectedId} editPerson={editPerson} />
@@ -754,11 +755,13 @@ const HomePage = ({
   exportData,
   requestImport,
   resetMockup,
+  clearAllData,
 }: {
   setPage: (page: Page) => void;
   exportData: () => void;
   requestImport: () => void;
   resetMockup: () => void;
+  clearAllData: () => void;
 }) => (
   <>
     <header className="hero">
