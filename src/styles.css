@@ -676,16 +676,6 @@ textarea {
   background: #92d5ff;
 }
 
-.edge-label {
-  fill: #241f2f;
-  paint-order: stroke;
-  stroke: #f8f6f1;
-  stroke-width: 7px;
-  font-size: 14px;
-  font-weight: 800;
-  text-anchor: middle;
-}
-
 .poly-link path {
   fill: none;
   stroke: #241f2f;
@@ -711,53 +701,29 @@ textarea {
   stroke-width: 5;
 }
 
-.edge-tooltip {
-  position: absolute;
-  pointer-events: auto;
-  /* place near cursor; no center transform so it stays close */
-  transform: none;
-  display: none;
-  z-index: 40;
-}
-.edge-tooltip.visible {
-  display: block;
-}
-.edge-tooltip .edge-tooltip-body {
-  background: #241f2f;
-  color: #fffaf7;
-  padding: 8px 10px;
-  border-radius: 8px;
-  font-weight: 800;
-  font-size: 0.85rem;
-  box-shadow: 0 6px 18px rgba(36,31,47,0.12);
-}
-.edge-tooltip .edge-tooltip-actions {
-  margin-top: 6px;
-  display: flex;
-  gap: 8px;
-}
-.edge-tooltip button {
-  background: transparent;
-  border: 1px solid rgba(255,255,255,0.12);
-  color: #fffaf7;
-  padding: 4px 8px;
-  border-radius: 6px;
-  font-size: 0.78rem;
+.graph-link {
+  cursor: pointer;
 }
 
-#poly-arrow path {
-  fill: #241f2f;
-  stroke: none;
+.graph-link .edge-hit-area {
+  fill: none;
+  stroke: transparent !important;
+  stroke-width: 20;
+  pointer-events: stroke;
 }
 
-.poly-link text {
-  fill: #241f2f;
-  paint-order: stroke;
-  stroke: #f8f6f1;
-  stroke-width: 5px;
-  font-size: 12px;
-  font-weight: 900;
-  text-anchor: middle;
+.graph-link.active line:not(.edge-hit-area),
+.graph-link.active path:not(.edge-hit-area) {
+  stroke-width: 8;
+  opacity: 1;
+}
+
+.graph-link.active line:not(.edge-hit-area) {
+  filter: drop-shadow(0 0 4px rgba(36, 31, 47, 0.24));
+}
+
+.graph-link:focus-visible {
+  outline: none;
 }
 
 .self-node circle {
@@ -869,29 +835,41 @@ textarea {
 
 .query-shell {
   display: grid;
-  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
-  gap: 18px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
 }
 
 .query-editor,
 .query-results {
   display: grid;
   align-content: start;
-  gap: 14px;
-  padding: 18px;
+  gap: 16px;
+  padding: 20px;
   border: 1px solid #e3ddd2;
   border-radius: 8px;
   background: #fffaf7;
 }
 
+.query-editor {
+  grid-template-columns: minmax(0, 0.95fr) minmax(360px, 1.05fr);
+  align-items: start;
+}
+
+.query-editor .field,
+.query-actions,
+.query-examples {
+  grid-column: 1 / -1;
+}
+
 .query-editor textarea {
-  min-height: 140px;
+  min-height: 112px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
 .query-help {
   display: grid;
-  gap: 5px;
-  padding: 12px;
+  gap: 12px;
+  padding: 14px;
   border-radius: 8px;
   background: #f8f6f1;
 }
@@ -929,6 +907,36 @@ textarea {
 .query-help p {
   color: #5c5363;
   line-height: 1.45;
+}
+
+.attribute-groups {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.attribute-groups > div {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid #e3ddd2;
+  border-radius: 8px;
+  background: #fffaf7;
+}
+
+.attribute-groups > div > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.attribute-groups code {
+  padding: 4px 7px;
+  border-radius: 999px;
+  color: #241f2f;
+  background: #f8f6f1;
+  font-size: 0.75rem;
+  font-weight: 800;
 }
 
 .query-actions {
@@ -975,6 +983,187 @@ textarea {
 
 .query-result p {
   color: #5c5363;
+}
+
+.query-result small {
+  color: #6d6475;
+  line-height: 1.35;
+}
+
+.query-graph-preview {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid #e3ddd2;
+  border-radius: 8px;
+  background:
+    linear-gradient(90deg, rgba(109, 94, 252, 0.07) 1px, transparent 1px),
+    linear-gradient(rgba(109, 94, 252, 0.07) 1px, transparent 1px),
+    #f8f6f1;
+  background-size: 24px 24px;
+}
+
+.query-graph-preview h3 {
+  font-size: 1rem;
+}
+
+.query-graph-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.query-graph-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 28px;
+  padding: 0 9px;
+  border: 1px solid #e3ddd2;
+  border-radius: 999px;
+  color: #241f2f;
+  background: #fffaf7;
+  font-size: 0.78rem;
+  font-weight: 900;
+}
+
+.query-graph-legend i {
+  width: 28px;
+  border-top: 3px solid #6d6475;
+}
+
+.query-graph-legend [class^="node-"] i {
+  width: 13px;
+  height: 13px;
+  border: 2px solid #241f2f;
+  border-radius: 999px;
+  background: #fffaf7;
+}
+
+.query-graph-legend .node-self i {
+  border-color: #ffcf5a;
+  background: #241f2f;
+}
+
+.query-graph-legend .node-metamour i {
+  border-color: #1687c9;
+  border-style: dashed;
+  background: #f8f6f1;
+}
+
+.query-graph-legend .node-event i {
+  border-color: #241f2f;
+  background: #ffcf5a;
+}
+
+.query-graph-preview svg {
+  width: 100%;
+  min-height: 520px;
+}
+
+.query-preview-link line {
+  stroke: #6d6475;
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+
+.query-preview-link.poly line {
+  stroke-dasharray: 7 6;
+}
+
+.query-preview-link.metamour line {
+  stroke: #1687c9;
+  stroke-dasharray: 5 6;
+}
+
+.query-preview-link.date line {
+  stroke: #6d6475;
+  stroke-dasharray: 4 7;
+}
+
+.query-preview-link.edge-trio line,
+.query-graph-legend .edge-trio i {
+  stroke: #6d5efc;
+  border-color: #6d5efc;
+}
+
+.query-preview-link.edge-quarteto line,
+.query-graph-legend .edge-quarteto i {
+  stroke: #1687c9;
+  border-color: #1687c9;
+}
+
+.query-preview-link.edge-amor-entre-vinculos line,
+.query-graph-legend .edge-amor-entre-vinculos i {
+  stroke: #ff8e72;
+  border-color: #ff8e72;
+}
+
+.query-preview-link.edge-rede-de-cuidado line,
+.query-graph-legend .edge-rede-de-cuidado i,
+.query-preview-link.edge-cuidado line,
+.query-graph-legend .edge-cuidado i {
+  stroke: #0b8f61;
+  border-color: #0b8f61;
+}
+
+.query-preview-link.edge-romantico line,
+.query-graph-legend .edge-romantico i {
+  stroke: #f2ad00;
+  border-color: #f2ad00;
+}
+
+.query-preview-link.edge-sexual line,
+.query-graph-legend .edge-sexual i {
+  stroke: #0b8f61;
+  border-color: #0b8f61;
+}
+
+.query-preview-link.edge-amizade-colorida line,
+.query-graph-legend .edge-amizade-colorida i {
+  stroke: #ff8e72;
+  border-color: #ff8e72;
+}
+
+.query-preview-link.edge-crush line,
+.query-graph-legend .edge-crush i {
+  stroke: #1687c9;
+  border-color: #1687c9;
+}
+
+.query-preview-node circle {
+  fill: #fffaf7;
+  stroke: #241f2f;
+  stroke-width: 2;
+}
+
+.query-preview-node.self circle {
+  fill: #241f2f;
+  stroke: #ffcf5a;
+  stroke-width: 4;
+}
+
+.query-preview-node.metamour circle {
+  fill: #f8f6f1;
+  stroke: #1687c9;
+  stroke-dasharray: 5 4;
+}
+
+.query-preview-node.event circle {
+  fill: #ffcf5a;
+}
+
+.query-preview-node text {
+  fill: #241f2f;
+  font-size: 10px;
+  font-weight: 900;
+  text-anchor: middle;
+  dominant-baseline: middle;
+  pointer-events: none;
+}
+
+.query-preview-node.self text {
+  fill: #fffaf7;
 }
 
 .network-person,
@@ -1129,6 +1318,22 @@ textarea {
   line-height: 1.35;
 }
 
+.edge-detail-card {
+  border: 1px solid #241f2f;
+  background: #fffaf7;
+  box-shadow: 3px 3px 0 #241f2f;
+}
+
+.edge-detail-card p {
+  color: #241f2f;
+  font-weight: 900;
+}
+
+.edge-detail-card small {
+  color: #6d6475;
+  line-height: 1.35;
+}
+
 .metamour-summary {
   margin-top: 4px;
   line-height: 1.35;
@@ -1183,6 +1388,15 @@ textarea {
     min-height: 480px;
     max-height: none;
   }
+
+  .query-graph-preview svg {
+    min-height: 340px;
+  }
+
+  .query-editor,
+  .attribute-groups {
+    grid-template-columns: 1fr;
+  }
 }
 
 @media (max-width: 680px) {
@@ -1210,6 +1424,10 @@ textarea {
 
   .poly-graph {
     min-height: 420px;
+  }
+
+  .query-graph-preview svg {
+    min-height: 300px;
   }
 
   h1 {

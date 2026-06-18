@@ -4,11 +4,12 @@ Este repositório é um protótipo técnico destinado a estudar e demonstrar um 
 
 Pontos técnicos principais:
 
-- Modelo: grafo dirigido com nós tipados e arestas tipadas. Nós principais: `Eu` (raiz), `Pessoa` (vínculo direto), `Metamour` (nó externo sem perfil completo). Arestas: `direct` (Eu → Pessoa), `polyLink` (Pessoa ↔ Pessoa), `metamour` (Pessoa → Metamour).
+- Modelo: grafo dirigido com nós tipados e arestas tipadas. Nós principais: `Eu` (raiz), `Pessoa` (vínculo direto), `Metamour` (pessoa sem perfil completo). Arestas: `direct` (Eu → Pessoa), `polyLink` (Pessoa ↔ Pessoa), `metamour` (Pessoa → Metamour) e `date` (Pessoa → Evento).
 - Semântica: `PolyLink` carrega metadados (tipo de relação, contexto, tipologia estrutural como `trio`/`quarteto`/`rede de cuidado`) permitindo consultas por padrão topológico e por atributos de aresta.
+- Arestas são mutáveis: vínculos, polivínculos, dates e relações com metamores podem entrar, mudar ou sair do grafo conforme os acordos mudam.
 - Persistência: atualmente data é mantida em `localStorage` (modelo de protótipo). Não há backend nem sincronização; o repositório contém código e scripts para gerar um bundle estático com Vite.
-- Consultas: o protótipo prioriza consultas locais e derivadas (ex.: extrair metamores, enumerar polivínculos de dado tipo, listar subgrafos envolvendo um nó). Essas operações são explicitadas no README e demonstradas na UI de `Queries`.
-- Visualização: a interface usa um layout de força (d3-force) para posicionamento e SVG para renderização de nós/arestas com foco em legibilidade e interação (tooltips, seleção, isolamento de metamores).
+- Consultas: o protótipo usa um subconjunto simplificado de Cypher para consultar nós, arestas e atributos.
+- Visualização: a interface usa um layout de força (d3-force) para posicionamento e SVG para renderização de nós/arestas com foco em legibilidade.
 
 Leia a seção **Conceito** para a explicação em linguagem de produto e os casos de uso amigáveis; a parte acima resume as decisões técnicas e de modelagem investigadas por este protótipo.
 
@@ -30,11 +31,12 @@ Internamente, o Constela pode ser lido como um estudo de banco de dados de grafo
 
 - `Eu` é o nó raiz da rede pessoal.
 - Cada pessoa cadastrada em Vínculos é um nó com uma aresta direta saindo de `Eu`.
-- `Date` é um evento ligado a um ou mais vínculos, não um requisito do vínculo.
+- `Date` é um evento separado ligado a um vínculo por uma aresta `date`; na visualização de consulta ele aparece como nó-evento, não como pessoa.
 - `PolyLink` é uma aresta entre duas pessoas cadastradas, por exemplo amor, crush, cuidado, trio ou polivínculo.
 - `PolyLink` tem tipagem própria, como `trio`, `quarteto`, `amor entre vínculos`, `rede de cuidado`, `conexão paralela` ou `polivínculo`.
-- `Metamour` representa um nó a distância topológica maior que 1 de `Eu`.
-- Metamores aparecem no grafo como nós, mas não são perfis cadastrados. Eles são nós externos ligados aos vínculos diretos.
+- Arestas são dados mutáveis: ao criar, editar ou apagar vínculos, dates, metamores e polivínculos, o conjunto de arestas derivado também muda.
+- `Metamour` representa uma pessoa a distância topológica maior que 1 de `Eu`.
+- Metamores aparecem no grafo como nós de pessoa, mas não são perfis cadastrados enquanto forem apenas vínculos de vínculos.
 
 Em outras palavras: metamor é alguém conectado a uma pessoa que se conecta comigo, mas que não tem conexão direta comigo. No grafo:
 
@@ -44,17 +46,16 @@ Eu -> Lia -> Bia
 
 Nesse caso, `Lia` é vínculo direto meu, e `Bia` é minha metamor: um nó do grafo sem perfil próprio. Se `Bia` também tiver uma conexão direta comigo, ela deixa de ser apenas metamor e passa a ser também um vínculo direto com perfil.
 
-Consultas conceituais que a aplicação começa a suportar:
+Consultas conceituais usam um Cypher simplificado:
 
 ```text
-metamores Lia Monteiro
-polivínculos
-polivínculos tipo rede de cuidado
-trios
-quartetos
-conexões Mika Azevedo
-vínculos acordo poliamor
-dates Noah Reis
+MATCH (n)
+MATCH (n) WHERE n.kind = "metamour"
+MATCH (n) WHERE n.profileEligible = false
+MATCH ()-[r]->()
+MATCH ()-[r]->() WHERE r.kind = "poly"
+MATCH ()-[r]->() WHERE r.polyType = "trio"
+MATCH ()-[r]->() WHERE r.source = "Lia"
 ```
 
 ## Stack

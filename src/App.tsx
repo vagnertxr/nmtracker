@@ -1,5 +1,5 @@
 import { forceCenter, forceCollide, forceLink, forceManyBody, forceSimulation, forceX, forceY, SimulationNodeDatum } from 'd3-force';
-import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { ChangeEvent, FormEvent, KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   CalendarDays,
@@ -98,6 +98,7 @@ type PersonForm = {
   boundaries: string;
   health: string;
   communication: string;
+  notes: string;
   tags: string;
   metamours: string;
   polyLinks: string;
@@ -143,9 +144,24 @@ type LinkPosition = {
   midY: number;
 };
 
-type Point = {
-  x: number;
-  y: number;
+type QueryPreviewNode = SimulationNodeDatum & {
+  id: string;
+  label: string;
+  kind: string;
+  radius: number;
+};
+
+type QueryPreviewLink = {
+  id: string;
+  source: string | QueryPreviewNode;
+  target: string | QueryPreviewNode;
+  label: string;
+  kind: string;
+};
+
+type QueryPreviewGraph = {
+  nodes: QueryPreviewNode[];
+  links: QueryPreviewLink[];
 };
 
 const connectionTypes: ConnectionType[] = ['romântico', 'sexual', 'amizade colorida', 'crush', 'metamore', 'cuidado'];
@@ -155,6 +171,8 @@ const storageKey = 'constela.people.v3';
 const homePhrases = [
   'Sua vida afetiva com contexto, não com suposições.',
   'Acordos, dates e limites no mesmo lugar.',
+  'Um espaço seguro para vozes queer e não-monogâmicas.',
+  'Cada afeto, uma estrela em sua constelação.',
   'Um polículo legível para cuidar melhor da sua rede.',
   'Metamores, combinados e check-ins sem perder o fio.',
 ];
@@ -469,6 +487,7 @@ const emptyForm: PersonForm = {
   boundaries: '',
   health: '',
   communication: '',
+  notes: '',
   tags: '',
   metamours: '',
   polyLinks: '',
@@ -546,9 +565,7 @@ export const App = () => {
       localStorage.removeItem(storageKey);
       setPeople([]);
       setSelectedId(0);
-      // reload to refresh UI and any derived state
-      // eslint-disable-next-line no-restricted-globals
-      location.reload();
+      window.location.reload();
     }
   };
 
@@ -582,7 +599,17 @@ export const App = () => {
   };
 
   const deletePerson = (personId: number) => {
-    setPeople((current) => current.filter((person) => person.id !== personId));
+    setPeople((current) => {
+      const deleted = current.find((person) => person.id === personId);
+      if (!deleted) return current;
+      const deletedName = normalizeName(deleted.name);
+      return current
+        .filter((person) => person.id !== personId)
+        .map((person) => ({
+          ...person,
+          polyLinks: (person.polyLinks ?? []).filter((link) => normalizeName(link.targetName) !== deletedName),
+        }));
+    });
     if (selectedId === personId) {
       setSelectedId(people.find((person) => person.id !== personId)?.id ?? 0);
     }
@@ -779,14 +806,12 @@ const HomePage = ({
           <button onClick={exportData} type="button"><Download size={17} /> Baixar meus dados</button>
             <button onClick={requestImport} type="button"><Upload size={17} /> Importar dados</button>
           <button className="ghost-button" onClick={() => {
-            // eslint-disable-next-line no-restricted-globals
-            if (confirm('Resetar dados? Isso removerá alterações locais e restaurará os dados de exemplo.')) {
+            if (window.confirm('Resetar dados? Isso removerá alterações locais e restaurará os dados de exemplo.')) {
               resetMockup();
             }
           }} type="button">Resetar dados</button>
           <button className="ghost-button" onClick={() => {
-            // eslint-disable-next-line no-restricted-globals
-            if (confirm('Limpar dados? Isso deixará a planilha vazia, sem o mockup de exemplo. A página será recarregada.')) {
+            if (window.confirm('Limpar dados? Isso deixará a planilha vazia, sem o mockup de exemplo. A página será recarregada.')) {
               clearAllData();
             }
           }} type="button">Limpar dados</button>
@@ -951,6 +976,11 @@ const MapPage = ({
           Comunicação
           <textarea value={form.communication} onChange={(event) => setForm({ ...form, communication: event.target.value })} />
         </label>
+        <label className="field wide">
+          Bio / notas
+          <textarea value={form.notes} onChange={(event) => setForm({ ...form, notes: event.target.value })} />
+          <span className="field-help">Campo livre para memória afetiva, contexto pessoal ou observações que não cabem nos atributos estruturados.</span>
+        </label>
         <button className="primary submit" type="submit"><Save size={18} /> {editingPersonId ? 'Salvar edição' : 'Salvar registro'}</button>
       </form>
     </section>
@@ -1049,71 +1079,9 @@ const NetworkPage = ({
   const graphWidth = 900;
   const graphHeight = 660;
   const graph = useMemo(() => createForceGraph(people, selectedId, graphWidth, graphHeight), [people, selectedId]);
+  const [activeEdgeId, setActiveEdgeId] = useState<string | null>(null);
 
   const selected = people.find((person) => person.id === selectedId) ?? people[0];
-  // tooltip state for edge popups
-  const [tooltip, setTooltip] = useState<{ visible: boolean; text: string; source?: string; target?: string; x: number; y: number; pinned: boolean }>({
-    visible: false,
-    text: '',
-    source: undefined,
-    target: undefined,
-    x: 0,
-    y: 0,
-    pinned: false,
-  });
-
-  useEffect(() => {
-      const onShow = (ev: Event) => {
-        const d = (ev as CustomEvent).detail;
-        showTooltip(d.text, d.x, d.y, false, d.source, d.target);
-      };
-    const onMove = (ev: Event) => {
-      const d = (ev as CustomEvent).detail;
-      moveTooltip(d.x, d.y);
-    };
-    const onHide = () => hideTooltip();
-    const onTogglePin = (ev: Event) => {
-      const d = (ev as CustomEvent).detail;
-      // toggle pinned state: if currently pinned, unpin/hide; else show pinned with source/target
-      if (tooltip.pinned) setTooltip({ visible: false, text: '', source: undefined, target: undefined, x: 0, y: 0, pinned: false });
-      else showTooltip(d.text, d.x, d.y, true, d.source, d.target);
-    };
-
-    document.addEventListener('nm-edge-tooltip-show-internal', onShow as EventListener);
-    document.addEventListener('nm-edge-tooltip-move-internal', onMove as EventListener);
-    document.addEventListener('nm-edge-tooltip-hide-internal', onHide as EventListener);
-    document.addEventListener('nm-edge-tooltip-toggle-pin-internal', onTogglePin as EventListener);
-
-    return () => {
-      document.removeEventListener('nm-edge-tooltip-show-internal', onShow as EventListener);
-      document.removeEventListener('nm-edge-tooltip-move-internal', onMove as EventListener);
-      document.removeEventListener('nm-edge-tooltip-hide-internal', onHide as EventListener);
-      document.removeEventListener('nm-edge-tooltip-toggle-pin-internal', onTogglePin as EventListener);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tooltip.pinned]);
-
-  const showTooltip = (text: string, clientX: number, clientY: number, pinned = false, source?: string, target?: string) => {
-    // position relative to the graph-shell container
-    const rect = document.querySelector('.graph-shell')?.getBoundingClientRect();
-    // bring the popup closer to the cursor (small offset)
-    const x = rect ? clientX - rect.left + 12 : clientX + 12;
-    const y = rect ? clientY - rect.top + 12 : clientY + 12;
-    setTooltip({ visible: true, text, source, target, x, y, pinned });
-  };
-
-  const moveTooltip = (clientX: number, clientY: number) => {
-    if (!tooltip.visible || tooltip.pinned) return;
-    const rect = document.querySelector('.graph-shell')?.getBoundingClientRect();
-    const x = rect ? clientX - rect.left + 12 : clientX + 12;
-    const y = rect ? clientY - rect.top + 12 : clientY + 12;
-    setTooltip((t) => ({ ...t, x, y }));
-  };
-
-  const hideTooltip = () => {
-    if (tooltip.pinned) return;
-    setTooltip({ visible: false, text: '', x: 0, y: 0, pinned: false });
-  };
   const linkPositions = graph.links.flatMap((link): LinkPosition[] => {
     const source = typeof link.source === 'string' ? graph.nodes.find((node) => node.id === link.source) : link.source;
     const target = typeof link.target === 'string' ? graph.nodes.find((node) => node.id === link.target) : link.target;
@@ -1148,7 +1116,9 @@ const NetworkPage = ({
 
     return [{ source, target, link, midX, midY }];
   });
-  
+  const activeEdge = linkPositions.find(({ link }) => link.id === activeEdgeId) ??
+    linkPositions.find(({ link, target }) => link.kind === 'direct' && target.id === `person-${selectedId}`) ??
+    null;
 
   return (
     <>
@@ -1178,15 +1148,20 @@ const NetworkPage = ({
                 safeId={safeId}
                 sourceLabel={source.label}
                 targetLabel={target.label}
+                isActive={activeEdge?.link.id === link.id}
+                onSelect={() => setActiveEdgeId(link.id)}
               />
             );
           })}
-          
           {graph.nodes.map((node) => (
             <g
               className={`graph-node ${node.kind}${node.person?.id === selectedId ? ' selected' : ''}${node.kind === 'metamour' ? ` metamour-node${node.depth ? ' depth-' + node.depth : ''}` : ''}`}
               key={node.id}
-              onClick={() => node.person && setSelectedId(node.person.id)}
+              onClick={() => {
+                if (!node.person) return;
+                setSelectedId(node.person.id);
+                setActiveEdgeId(null);
+              }}
             >
               <circle cx={nodeX(node, graphWidth)} cy={nodeY(node, graphHeight)} r={node.radius} />
               {node.photo && <image href={node.photo} x={nodeX(node, graphWidth) - 22} y={nodeY(node, graphHeight) - 22} width="44" height="44" clipPath="inset(0 round 7px)" />}
@@ -1196,31 +1171,13 @@ const NetworkPage = ({
             </g>
           ))}
         </svg>
-        {/* edge tooltip */}
-        <div className={`edge-tooltip${tooltip.visible ? ' visible' : ''}`} style={{ left: tooltip.x, top: tooltip.y }} role="dialog" aria-hidden={!tooltip.visible}>
-          <div className="edge-tooltip-body">
-            <strong>{tooltip.text}</strong>
-            {(tooltip.source || tooltip.target) && (
-              <div style={{ marginTop: 6, opacity: 0.9 }}>
-                <small style={{ display: 'block' }}>{tooltip.source ?? ''} ↔ {tooltip.target ?? ''}</small>
-              </div>
-            )}
-            <div className="edge-tooltip-actions">
-              {tooltip.pinned ? (
-                <button onClick={() => setTooltip({ ...tooltip, visible: false, pinned: false, source: undefined, target: undefined })} type="button">Desafixar</button>
-              ) : (
-                <button onClick={() => setTooltip((t) => ({ ...t, pinned: true }))} type="button">Fixar</button>
-              )}
-            </div>
-          </div>
-        </div>
         <aside className="network-detail">
           <div className="legend">
             {agreementTypes.map((type) => <span className={agreementClass(type)} key={type}>{type}</span>)}
             <span className="legend-poly-link">relação entre afetos</span>
           </div>
           {people.map((person) => (
-            <button className={person.id === selectedId ? 'active network-person' : 'network-person'} key={person.id} onClick={() => setSelectedId(person.id)} type="button">
+            <button className={person.id === selectedId ? 'active network-person' : 'network-person'} key={person.id} onClick={() => { setSelectedId(person.id); setActiveEdgeId(null); }} type="button">
               <img src={person.photo} alt="" />
               <span>
                 <strong>{person.name}</strong>
@@ -1236,10 +1193,35 @@ const NetworkPage = ({
               <PolyLinkSummary links={selected.polyLinks ?? []} />
             </div>
           )}
+          {activeEdge && <EdgeDetail edge={activeEdge} />}
           <button className="primary" onClick={() => setPage('perfis')} type="button"><UserRound size={18} /> Abrir perfil</button>
         </aside>
       </section>
     </>
+  );
+};
+
+const EdgeDetail = ({ edge }: { edge: LinkPosition }) => {
+  const source = graphNodeDisplayName(edge.source);
+  const target = graphNodeDisplayName(edge.target);
+  const kindLabel = edge.link.kind === 'direct'
+    ? 'vínculo direto'
+    : edge.link.kind === 'poly'
+      ? 'polivínculo'
+      : 'metamor';
+  const supportingCopy = edge.link.kind === 'direct'
+    ? 'Esta aresta existe enquanto a pessoa estiver cadastrada como vínculo direto.'
+    : edge.link.kind === 'poly'
+      ? 'Esta aresta representa uma relação entre vínculos cadastrados e pode entrar, mudar ou sair do grafo.'
+      : 'Esta aresta conecta um vínculo direto a uma pessoa sem perfil completo.';
+
+  return (
+    <div className="detail edge-detail-card">
+      <span>Aresta selecionada</span>
+      <strong>{`${source} -> ${target}`}</strong>
+      <p>{kindLabel} / {edge.link.label}</p>
+      <small>{supportingCopy}</small>
+    </div>
   );
 };
 
@@ -1337,38 +1319,48 @@ const AgreementsPage = ({ people, editPerson }: { people: Person[]; editPerson: 
 );
 
 const queryExamples = [
-  'vínculos acordo poliamor',
-  'vínculos tipo romântico',
-  'conexões Mika Azevedo',
-  'metamores Lia Monteiro',
-  'polivínculos',
-  'trios',
-  'dates Noah Reis',
+  'MATCH (n)',
+  'VALUES n.kind',
+  'VALUES r.polyType',
+  'MATCH (n) WHERE n.kind = "person"',
+  'MATCH (n) WHERE n.kind = "metamour"',
+  'MATCH (n) WHERE n.sign = "Aquário"',
+  'MATCH (n) WHERE n.profileEligible = false',
+  'MATCH ()-[r]->()',
+  'MATCH ()-[r]->() WHERE r.kind = "poly"',
+  'MATCH ()-[r]->() WHERE r.polyType = "trio"',
+  'MATCH ()-[r]->() WHERE r.source = "Lia"',
+  'MATCH ()-[r]->() WHERE r.connectionType = "cuidado"',
 ];
 
 const relationDictionary = [
-  { name: 'romântico', scope: 'tipo de conexão', query: 'vínculos tipo romântico' },
-  { name: 'sexual', scope: 'tipo de conexão', query: 'vínculos tipo sexual' },
-  { name: 'amizade colorida', scope: 'tipo de conexão', query: 'vínculos tipo amizade colorida' },
-  { name: 'crush', scope: 'tipo de conexão', query: 'vínculos tipo crush' },
-  { name: 'cuidado', scope: 'tipo de conexão', query: 'vínculos tipo cuidado' },
-  { name: 'metamore', scope: 'distância topológica > 1', query: 'metamores Lia Monteiro' },
-  { name: 'polivínculo', scope: 'aresta entre vínculos diretos', query: 'polivínculos' },
-  { name: 'trio', scope: 'subgrafo de três afetos conectados', query: 'trios' },
-  { name: 'quarteto', scope: 'subgrafo de quatro afetos conectados', query: 'quartetos' },
-  { name: 'amor entre vínculos', scope: 'tipo de polivínculo', query: 'polivínculos tipo amor entre vínculos' },
-  { name: 'rede de cuidado', scope: 'tipo de polivínculo', query: 'polivínculos tipo rede de cuidado' },
-  { name: 'date', scope: 'evento ligado a vínculo', query: 'dates Noah Reis' },
-  { name: 'poliamor', scope: 'tipo de acordo', query: 'vínculos acordo poliamor' },
+  { name: 'MATCH (n)', scope: 'todos os nós', query: 'MATCH (n)' },
+  { name: 'MATCH ()-[r]->()', scope: 'todas as arestas', query: 'MATCH ()-[r]->()' },
+  { name: 'VALUES n.attr', scope: 'valores possíveis de atributo de nó', query: 'VALUES n.kind' },
+  { name: 'VALUES r.attr', scope: 'valores possíveis de atributo de aresta', query: 'VALUES r.polyType' },
+  { name: 'n.kind', scope: 'atributo de nó', query: 'MATCH (n) WHERE n.kind = "person"' },
+  { name: 'n.name', scope: 'atributo de nó', query: 'MATCH (n) WHERE n.name = "Lia"' },
+  { name: 'n.sign', scope: 'atributo de nó', query: 'MATCH (n) WHERE n.sign = "Aquário"' },
+  { name: 'n.profileEligible', scope: 'atributo de nó', query: 'MATCH (n) WHERE n.profileEligible = false' },
+  { name: 'r.kind', scope: 'atributo de aresta', query: 'MATCH ()-[r]->() WHERE r.kind = "poly"' },
+  { name: 'r.source', scope: 'atributo de aresta', query: 'MATCH ()-[r]->() WHERE r.source = "Lia"' },
+  { name: 'r.target', scope: 'atributo de aresta', query: 'MATCH ()-[r]->() WHERE r.target = "Tami"' },
+  { name: 'r.connectionType', scope: 'atributo de aresta', query: 'MATCH ()-[r]->() WHERE r.connectionType = "cuidado"' },
+  { name: 'r.agreementType', scope: 'atributo de aresta', query: 'MATCH ()-[r]->() WHERE r.agreementType = "poliamor"' },
+  { name: 'r.polyType', scope: 'atributo de aresta', query: 'MATCH ()-[r]->() WHERE r.polyType = "trio"' },
+  { name: 'r.mutable', scope: 'atributo de aresta', query: 'MATCH ()-[r]->() WHERE r.mutable = true' },
 ];
 
+const nodeQueryAttributes = ['kind', 'name', 'pronouns', 'age', 'sign', 'city', 'connectionType', 'agreementType', 'status', 'tags', 'profileEligible'];
+const edgeQueryAttributes = ['kind', 'source', 'target', 'connectionType', 'agreementType', 'polyType', 'context', 'date', 'tone', 'mutable'];
+
 const QueriesPage = ({ people }: { people: Person[] }) => {
-  const [query, setQuery] = useState('polivínculos');
-  const [submittedQuery, setSubmittedQuery] = useState('polivínculos');
+  const [query, setQuery] = useState('MATCH ()-[r]->() WHERE r.kind = "poly"');
+  const [submittedQuery, setSubmittedQuery] = useState('MATCH ()-[r]->() WHERE r.kind = "poly"');
   const results = runGraphQuery(people, submittedQuery);
   const showDictionary = () => {
-    setQuery('tipos');
-    setSubmittedQuery('tipos');
+    setQuery('SHOW SCHEMA');
+    setSubmittedQuery('SHOW SCHEMA');
   };
 
   return (
@@ -1376,25 +1368,39 @@ const QueriesPage = ({ people }: { people: Person[] }) => {
       <PageHeader
         eyebrow="Estudo de grafo"
         title="Consultas"
-        copy="Consulte o grafo local em português: vínculos diretos, metamores como nós sem perfil, polivínculos, trios e eventos."
+        copy="Explore sua constelação afetiva como um grafo: pessoas viram nós, vínculos viram arestas, e cada acordo deixa uma pista pesquisável."
       />
       <section className="query-shell">
         <div className="query-editor">
           <div className="graph-study-card">
             <strong>Grafo do Constela</strong>
             <p>
-              Neste estudo, cada pessoa é um nó: você, seus vínculos diretos e os metamores. Vínculos diretos têm perfil; metamores são nós externos sem perfil próprio.
-              Cada relação é uma aresta tipada: romance, cuidado, crush, acordo, polivínculo, trio ou evento ligado a um vínculo.
+              Neste estudo, cada pessoa é um nó: você, seus vínculos diretos e os metamores. Metamores também são pessoas, mas não são elegíveis a perfil completo enquanto forem apenas vínculos de vínculos.
+              Cada relação é uma aresta tipada. Arestas podem aparecer, mudar ou sumir conforme acordos, dates e polivínculos mudam.
             </p>
             <div className="graph-legend-mini">
               <span>nó = pessoa</span>
               <span>aresta = relação</span>
-              <span>metamor = nó sem perfil</span>
+              <span>metamor = pessoa sem perfil</span>
             </div>
           </div>
           <div className="query-help">
             <strong>Como funciona</strong>
-            <p>Digite uma consulta em português usando um dos padrões do dicionário. Se a consulta não bater com um padrão conhecido, o resultado fica vazio.</p>
+            <p>
+              A sintaxe é inspirada em Cypher, a linguagem de consulta usada pelo Neo4j para bancos de dados de grafos. Aqui usamos um subconjunto simplificado: `MATCH (n)` lista nós, `MATCH ()-[r]-&gt;()` lista arestas.
+              Para filtrar, use `WHERE n.attr = "valor"` ou `WHERE r.attr = "valor"`. Consultas fora desse subconjunto retornam vazio.
+              Para descobrir domínios de atributos, use `VALUES n.attr` ou `VALUES r.attr`.
+            </p>
+            <div className="attribute-groups" aria-label="Atributos disponíveis para consulta">
+              <div>
+                <strong>Atributos de nó</strong>
+                <div>{nodeQueryAttributes.map((attribute) => <code key={attribute}>{attribute}</code>)}</div>
+              </div>
+              <div>
+                <strong>Atributos de aresta</strong>
+                <div>{edgeQueryAttributes.map((attribute) => <code key={attribute}>{attribute}</code>)}</div>
+              </div>
+            </div>
           </div>
           <label className="field">
             Consulta
@@ -1402,7 +1408,7 @@ const QueriesPage = ({ people }: { people: Person[] }) => {
           </label>
           <div className="query-actions">
             <button className="primary query-submit" onClick={() => setSubmittedQuery(query)} type="button"><Search size={18} /> Buscar</button>
-            <button className="ghost-button" onClick={showDictionary} type="button">Mostrar tipos</button>
+            <button className="ghost-button" onClick={showDictionary} type="button">Mostrar schema</button>
           </div>
           <div className="query-examples">
             {queryExamples.map((example) => (
@@ -1415,12 +1421,14 @@ const QueriesPage = ({ people }: { people: Person[] }) => {
             <p className="eyebrow">{results.length} resultado{results.length === 1 ? '' : 's'}</p>
             <h2>Arestas e nós encontrados</h2>
           </div>
+          <QueryGraphPreview results={results} />
           {results.length ? (
             results.map((result) => (
               <article className="query-result" key={result.id}>
                 <span>{result.kind}</span>
                 <strong>{result.title}</strong>
                 <p>{result.description}</p>
+                {result.attributes && <small>{formatAttributes(result.attributes)}</small>}
               </article>
             ))
           ) : (
@@ -1429,6 +1437,72 @@ const QueriesPage = ({ people }: { people: Person[] }) => {
         </div>
       </section>
     </>
+  );
+};
+
+const QueryGraphPreview = ({ results }: { results: QueryResult[] }) => {
+  const width = 1080;
+  const height = 600;
+  const graph = useMemo(() => createQueryPreviewGraph(results, width, height), [results]);
+  const edgeTypes = Array.from(new Map(graph.links.filter((link) => link.kind !== 'date').map((link) => [normalizeName(link.label), link.label])).values());
+  const nodeKinds = Array.from(new Map(graph.nodes.map((node) => [node.kind, node.kind])).values());
+
+  if (!graph.nodes.length) return null;
+
+  return (
+    <section className="query-graph-preview" aria-label="Prévia gráfica da consulta">
+      <div>
+        <p className="eyebrow">Subgrafo</p>
+        <h3>Renderização do retorno</h3>
+      </div>
+      {(edgeTypes.length > 0 || nodeKinds.length > 0) && (
+        <div className="query-graph-legend" aria-label="Legenda do subgrafo">
+          {nodeKinds.map((kind) => (
+            <span className={`node-${kind}`} key={kind}>
+              <i aria-hidden="true" />
+              {previewKindLabel(kind)}
+            </span>
+          ))}
+          {edgeTypes.map((type) => (
+            <span className={queryEdgeClass(type)} key={type}>
+              <i aria-hidden="true" />
+              {type}
+            </span>
+          ))}
+        </div>
+      )}
+      <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Subgrafo retornado pela consulta">
+        {graph.links.map((link) => {
+          const source = typeof link.source === 'string' ? graph.nodes.find((node) => node.id === link.source) : link.source;
+          const target = typeof link.target === 'string' ? graph.nodes.find((node) => node.id === link.target) : link.target;
+          if (!source || !target) return null;
+          const sx = previewNodeX(source, width);
+          const sy = previewNodeY(source, height);
+          const tx = previewNodeX(target, width);
+          const ty = previewNodeY(target, height);
+          return (
+            <g className={`query-preview-link ${link.kind} ${queryEdgeClass(link.label)}`} key={link.id}>
+              <line x1={sx} x2={tx} y1={sy} y2={ty} />
+              <title>{`${source.label} -> ${target.label}: ${link.label}`}</title>
+            </g>
+          );
+        })}
+        {graph.nodes.map((node) => {
+          const x = previewNodeX(node, width);
+          const y = previewNodeY(node, height);
+          const labelLines = splitNodeLabel(node.label);
+          return (
+            <g className={`query-preview-node ${node.kind}`} key={node.id}>
+              <circle cx={x} cy={y} r={node.radius} />
+              <text x={x} y={y - (labelLines.length - 1) * 6}>
+                {labelLines.map((line, index) => <tspan key={line} x={x} dy={index === 0 ? 0 : 13}>{line}</tspan>)}
+              </text>
+              <title>{`${node.label} (${node.kind})`}</title>
+            </g>
+          );
+        })}
+      </svg>
+    </section>
   );
 };
 
@@ -1546,7 +1620,7 @@ const personFromForm = (form: PersonForm, id: number): Person => ({
   boundaries: form.boundaries.trim() || 'limites em conversa',
   health: form.health.trim() || 'cuidado sexual a alinhar',
   communication: form.communication.trim() || 'canal preferido a combinar',
-  notes: 'Registro criado durante o debug local.',
+  notes: form.notes.trim(),
   status: 'curioso',
   tags: form.tags.split(',').map((tag) => tag.trim()).filter(Boolean),
   metamours: parseMetamours(form.metamours),
@@ -1570,6 +1644,7 @@ const formFromPerson = (person: Person): PersonForm => ({
   boundaries: person.boundaries,
   health: person.health,
   communication: person.communication,
+  notes: person.notes,
   tags: person.tags.join(', '),
   metamours: formatMetamoursForForm(person.metamours ?? []),
   polyLinks: (person.polyLinks ?? []).map((link) => `${link.targetName} | ${link.polyType ?? inferPolyLinkType(link)} | ${link.connectionType} | ${link.context}`).join('; '),
@@ -1649,13 +1724,16 @@ type QueryResult = {
   title: string;
   description: string;
   polyType?: PolyLinkType;
+  attributes?: Record<string, string | number | boolean>;
 };
 
 const runGraphQuery = (people: Person[], rawQuery: string): QueryResult[] => {
-  const query = normalizeName(rawQuery);
-  const allEdges = graphEdges(people);
+  const records = graphRecords(people);
+  const nodeRecords = records.filter((record) => record.kind === 'nó');
+  const edgeRecords = records.filter((record) => record.kind === 'aresta');
+  const parsed = parseCypherQuery(rawQuery);
 
-  if (query === 'tipos' || query.includes('mostrar tipos') || query.includes('dicionario') || query.includes('dicionário')) {
+  if (parsed?.type === 'schema') {
     return relationDictionary.map((item) => ({
       id: `dictionary-${item.name}`,
       kind: item.scope,
@@ -1664,103 +1742,294 @@ const runGraphQuery = (people: Person[], rawQuery: string): QueryResult[] => {
     }));
   }
 
-  if (query.includes('trio')) {
-    return allEdges.filter((edge) => edge.kind === 'polivínculo' && edge.polyType === 'trio');
+  if (!parsed) return [];
+
+  if (parsed.type === 'values') {
+    const collection = parsed.scope === 'node' ? nodeRecords : edgeRecords;
+    return distinctAttributeValues(collection, parsed.attribute, parsed.scope);
   }
 
-  if (query.includes('quarteto')) {
-    return allEdges.filter((edge) => edge.kind === 'polivínculo' && edge.polyType === 'quarteto');
-  }
+  const collection = parsed.scope === 'node' ? nodeRecords : edgeRecords;
+  if (!parsed.attribute) return collection;
 
-  if (query.includes('polivinculo') || query.includes('polivínculo')) {
-    const requestedType = polyLinkTypes.find((type) => query.includes(normalizeName(type)));
-    return allEdges.filter((edge) => edge.kind === 'polivínculo' && (!requestedType || edge.polyType === requestedType));
-  }
-
-  if (query.includes('metamore')) {
-    const person = findPersonInQuery(people, query);
-    return allEdges.filter((edge) => edge.kind === 'metamore' && (!person || edge.title.includes(person.name)));
-  }
-
-  if (query.includes('date')) {
-    const person = findPersonInQuery(people, query);
-    return people
-      .filter((item) => !person || item.id === person.id)
-      .flatMap((item) =>
-        item.dates.map((date) => ({
-          id: `date-${item.id}-${date.id}`,
-          kind: 'date',
-          title: `${item.name} - ${date.title}`,
-          description: `${formatDate(date.date)} (${date.tone})`,
-        })),
-      );
-  }
-
-  if (query.includes('acordo')) {
-    const agreement = agreementTypes.find((type) => query.includes(normalizeName(type)));
-    if (!agreement) return [];
-    return people
-      .filter((person) => person.agreementType === agreement)
-      .map((person) => ({
-        id: `agreement-${person.id}`,
-        kind: 'vínculo',
-        title: `${person.name} - ${person.agreementType}`,
-        description: person.consent,
-      }));
-  }
-
-  if (query.includes('tipo')) {
-    const type = connectionTypes.find((connection) => query.includes(normalizeName(connection)));
-    if (!type) return [];
-    return people
-      .filter((person) => person.connectionType === type)
-      .map((person) => ({
-        id: `type-${person.id}`,
-        kind: 'vínculo',
-        title: `${person.name} - ${person.connectionType}`,
-        description: person.connection,
-      }));
-  }
-
-  const person = findPersonInQuery(people, query);
-  if (query.includes('conex') && person) {
-    return allEdges.filter((edge) => edge.title.includes(person.name) || edge.description.includes(person.name));
-  }
-
-  return [];
+  return collection.filter((record) => attributeMatches(record.attributes ?? {}, parsed.attribute ?? '', parsed.value ?? ''));
 };
 
-const graphEdges = (people: Person[]): QueryResult[] =>
-  people.flatMap((person) => [
+const graphRecords = (people: Person[]): QueryResult[] => [
+  {
+    id: 'node-self',
+    kind: 'nó',
+    title: 'Eu',
+    description: 'nó raiz da rede pessoal',
+    attributes: { kind: 'self', name: 'Eu', profileEligible: false },
+  },
+  ...people.flatMap((person) => [
     {
-      id: `self-${person.id}`,
-      kind: 'eu -> vínculo',
-      title: `Eu -> ${person.name}`,
+      id: `node-person-${person.id}`,
+      kind: 'nó',
+      title: person.name,
       description: `${person.connectionType} / ${person.agreementType}`,
+      attributes: {
+        kind: 'person',
+        name: person.name,
+        pronouns: person.pronouns,
+        age: person.age,
+        sign: person.sign,
+        city: person.city,
+        connectionType: person.connectionType,
+        agreementType: person.agreementType,
+        status: person.status,
+        tags: person.tags.join(', '),
+        profileEligible: true,
+      },
     },
-    ...flattenMetamours(person.metamours ?? [], person.name),
-    ...(person.polyLinks ?? []).map((link) => ({
-      id: `poly-${person.id}-${link.id}`,
-      kind: 'polivínculo',
-      title: `${person.name} -> ${link.targetName}`,
-      description: `${link.polyType ?? inferPolyLinkType(link)} / ${link.connectionType}: ${link.context}`,
-      polyType: link.polyType ?? inferPolyLinkType(link),
+    {
+      id: `edge-direct-${person.id}`,
+      kind: 'aresta',
+      title: `Eu -> ${person.name}`,
+      description: `${person.connectionType} / ${person.agreementType}. Aresta editável: vínculos podem entrar, mudar ou sair da rede.`,
+      attributes: {
+        kind: 'direct',
+        source: 'Eu',
+        target: person.name,
+        connectionType: person.connectionType,
+        agreementType: person.agreementType,
+        mutable: true,
+      },
+    },
+    ...flattenMetamourRecords(person.metamours ?? [], person.name, person.name, 1),
+    ...(person.polyLinks ?? []).flatMap((link) => {
+      const targetExists = people.some((target) => normalizeName(target.name) === normalizeName(link.targetName));
+      if (!targetExists) return [];
+      return [{
+        id: `edge-poly-${person.id}-${link.id}`,
+        kind: 'aresta',
+        title: `${person.name} -> ${link.targetName}`,
+        description: `${link.polyType ?? inferPolyLinkType(link)} / ${link.connectionType}: ${link.context}. Aresta relacional editável.`,
+        polyType: link.polyType ?? inferPolyLinkType(link),
+        attributes: {
+          kind: 'poly',
+          source: person.name,
+          target: link.targetName,
+          polyType: link.polyType ?? inferPolyLinkType(link),
+          connectionType: link.connectionType,
+          context: link.context,
+          mutable: true,
+        },
+      }];
+    }),
+    ...person.dates.map((date) => ({
+      id: `edge-date-${person.id}-${date.id}`,
+      kind: 'aresta',
+      title: `${person.name} -> ${date.title}`,
+      description: `${formatDate(date.date)} (${date.tone}). Date é evento separado ligado ao vínculo.`,
+      attributes: {
+        kind: 'date',
+        source: person.name,
+        target: date.title,
+        date: date.date,
+        tone: date.tone,
+        mutable: true,
+      },
     })),
-  ]);
+  ]),
+];
 
-const flattenMetamours = (metamours: Metamour[], origin: string): QueryResult[] =>
+const createQueryPreviewGraph = (results: QueryResult[], width: number, height: number): QueryPreviewGraph => {
+  const nodeMap = new Map<string, QueryPreviewNode>();
+  const links: QueryPreviewLink[] = [];
+
+  const ensureNode = (name: string, kind = 'unknown') => {
+    const normalized = normalizeName(name);
+    const id = normalized || `node-${nodeMap.size}`;
+    const existing = nodeMap.get(id);
+    if (existing) return existing;
+    const radius = kind === 'self' ? 42 : kind === 'metamour' ? 36 : kind === 'event' ? 34 : 40;
+    const node: QueryPreviewNode = {
+      id,
+      label: name,
+      kind,
+      radius,
+      x: width / 2 + Math.cos(nodeMap.size * 1.7) * 230,
+      y: height / 2 + Math.sin(nodeMap.size * 1.7) * 150,
+    };
+    nodeMap.set(id, node);
+    return node;
+  };
+
+  results.forEach((result) => {
+    const attributes = result.attributes ?? {};
+    if (result.kind === 'nó') {
+      ensureNode(String(attributes.name ?? result.title), String(attributes.kind ?? 'person'));
+      return;
+    }
+
+    if (result.kind === 'aresta' && attributes.source && attributes.target) {
+      const source = ensureNode(String(attributes.source), sourceKindFromName(String(attributes.source)));
+      const targetKind = attributes.kind === 'date' ? 'event' : attributes.kind === 'metamour' ? 'metamour' : sourceKindFromName(String(attributes.target));
+      const target = ensureNode(String(attributes.target), targetKind);
+      links.push({
+        id: result.id,
+        source,
+        target,
+        kind: String(attributes.kind ?? 'edge'),
+        label: String(attributes.polyType ?? attributes.connectionType ?? attributes.kind ?? 'edge'),
+      });
+    }
+  });
+
+  const nodes = Array.from(nodeMap.values());
+  if (!nodes.length) return { nodes, links };
+
+  const simulation = forceSimulation(nodes)
+    .force('link', forceLink<QueryPreviewNode, QueryPreviewLink>(links).id((node) => node.id).distance((link) => (link.kind === 'poly' ? 180 : 150)).strength(0.22))
+    .force('charge', forceManyBody<QueryPreviewNode>().strength(-560))
+    .force('collide', forceCollide<QueryPreviewNode>().radius((node) => node.radius + 60).strength(0.96))
+    .force('center', forceCenter(width / 2, height / 2))
+    .force('x', forceX<QueryPreviewNode>(width / 2).strength(0.025))
+    .force('y', forceY<QueryPreviewNode>(height / 2).strength(0.03))
+    .stop();
+
+  for (let index = 0; index < 280; index += 1) simulation.tick();
+
+  nodes.forEach((node) => {
+    node.x = clamp(node.x ?? width / 2, node.radius + 24, width - node.radius - 24);
+    node.y = clamp(node.y ?? height / 2, node.radius + 32, height - node.radius - 32);
+  });
+
+  return { nodes, links };
+};
+
+const sourceKindFromName = (name: string) => (normalizeName(name) === 'eu' ? 'self' : 'person');
+
+const previewKindLabel = (kind: string) => {
+  if (kind === 'event') return 'date/evento';
+  if (kind === 'self') return 'eu';
+  if (kind === 'metamour') return 'metamor';
+  if (kind === 'person') return 'pessoa';
+  return kind;
+};
+
+const splitNodeLabel = (label: string) => {
+  const parts = label.split(' ').filter(Boolean);
+  if (parts.length === 1) return [parts[0].slice(0, 11)];
+  return [parts[0].slice(0, 10), parts.slice(1).join(' ').slice(0, 10)];
+};
+
+const queryEdgeClass = (label: string) => `edge-${normalizeName(label).replace(/\s+/g, '-')}`;
+
+const previewNodeX = (node: QueryPreviewNode, width: number) => clamp(node.x ?? width / 2, node.radius + 20, width - node.radius - 20);
+
+const previewNodeY = (node: QueryPreviewNode, height: number) => clamp(node.y ?? height / 2, node.radius + 26, height - node.radius - 26);
+
+const flattenMetamourRecords = (metamours: Metamour[], origin: string, parent: string, depth: number): QueryResult[] =>
   metamours.flatMap((metamour) => [
     {
-      id: `metamour-${origin}-${metamour.id}`,
-      kind: 'metamore',
-      title: `${origin} -> ${metamour.name}`,
-      description: `${metamour.connectionType ?? 'metamore'}: ${metamour.context}`,
+      id: `node-metamour-${origin}-${metamour.id}`,
+      kind: 'nó',
+      title: metamour.name,
+      description: `Pessoa conectada a ${parent}; sem perfil completo enquanto for vínculo de vínculo.`,
+      attributes: {
+        kind: 'metamour',
+        name: metamour.name,
+        origin,
+        parent,
+        depth,
+        connectionType: metamour.connectionType ?? 'metamore',
+        context: metamour.context,
+        profileEligible: false,
+      },
     },
-    ...flattenMetamours(metamour.metamours ?? [], metamour.name),
+    {
+      id: `edge-metamour-${parent}-${metamour.id}`,
+      kind: 'aresta',
+      title: `${parent} -> ${metamour.name}`,
+      description: `${metamour.connectionType ?? 'metamore'}: ${metamour.context}. Aresta externa sem perfil próprio.`,
+      attributes: {
+        kind: 'metamour',
+        source: parent,
+        target: metamour.name,
+        origin,
+        depth,
+        connectionType: metamour.connectionType ?? 'metamore',
+        context: metamour.context,
+        mutable: true,
+      },
+    },
+    ...flattenMetamourRecords(metamour.metamours ?? [], origin, metamour.name, depth + 1),
   ]);
 
-const findPersonInQuery = (people: Person[], query: string) =>
-  people.find((person) => query.includes(normalizeName(person.name)) || query.includes(normalizeName(person.name.split(' ')[0])));
+const parseCypherQuery = (rawQuery: string): { type: 'schema' } | { type: 'values'; scope: 'node' | 'edge'; attribute: string } | { type: 'match'; scope: 'node' | 'edge'; attribute?: string; value?: string } | null => {
+  const query = rawQuery.trim().replace(/\s+/g, ' ');
+  if (/^SHOW\s+(SCHEMA|TYPES|DICTIONARY)$/i.test(query)) return { type: 'schema' };
+
+  const valuesMatch = query.match(/^VALUES\s+([nr])\.([A-Za-z][\w]*)$/i);
+  if (valuesMatch) {
+    return {
+      type: 'values',
+      scope: valuesMatch[1].toLowerCase() === 'n' ? 'node' : 'edge',
+      attribute: valuesMatch[2],
+    };
+  }
+
+  const nodeMatch = query.match(/^MATCH\s*\(\s*n\s*\)\s*(?:WHERE\s+n\.([A-Za-z][\w]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s]+)))?\s*(?:RETURN\s+n)?$/i);
+  if (nodeMatch) {
+    return {
+      type: 'match',
+      scope: 'node',
+      attribute: nodeMatch[1],
+      value: parseCypherValue(nodeMatch[2] ?? nodeMatch[3] ?? nodeMatch[4]),
+    };
+  }
+
+  const edgeMatch = query.match(/^MATCH\s*\(\s*\w*\s*\)\s*-\[\s*r\s*\]->\s*\(\s*\w*\s*\)\s*(?:WHERE\s+r\.([A-Za-z][\w]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s]+)))?\s*(?:RETURN\s+r)?$/i);
+  if (edgeMatch) {
+    return {
+      type: 'match',
+      scope: 'edge',
+      attribute: edgeMatch[1],
+      value: parseCypherValue(edgeMatch[2] ?? edgeMatch[3] ?? edgeMatch[4]),
+    };
+  }
+
+  return null;
+};
+
+const parseCypherValue = (value?: string) => value?.trim();
+
+const distinctAttributeValues = (records: QueryResult[], attribute: string, scope: 'node' | 'edge'): QueryResult[] => {
+  const values = new Map<string, string | number | boolean>();
+  records.forEach((record) => {
+    const attributes = record.attributes ?? {};
+    const key = Object.keys(attributes).find((item) => item.toLowerCase() === attribute.toLowerCase());
+    if (!key) return;
+    const value = attributes[key];
+    values.set(normalizeName(String(value)), value);
+  });
+
+  return Array.from(values.values()).map((value) => ({
+    id: `values-${scope}-${attribute}-${String(value)}`,
+    kind: 'valor',
+    title: `${scope === 'node' ? 'n' : 'r'}.${attribute} = ${String(value)}`,
+    description: `Valor possível encontrado para ${scope === 'node' ? 'nó' : 'aresta'}.`,
+    attributes: { scope, attribute, value },
+  }));
+};
+
+const attributeMatches = (attributes: Record<string, string | number | boolean>, attribute: string, value: string) => {
+  const key = Object.keys(attributes).find((item) => item.toLowerCase() === attribute.toLowerCase()) ?? attribute;
+  const actual = attributes[key];
+  if (actual === undefined) return false;
+  const normalizedActual = normalizeName(String(actual));
+  const normalizedValue = normalizeName(value);
+  if (['name', 'source', 'target'].includes(key)) {
+    return normalizedActual === normalizedValue || normalizedActual.split(' ')[0] === normalizedValue;
+  }
+  return normalizedActual === normalizedValue;
+};
+
+const formatAttributes = (attributes: Record<string, string | number | boolean>) =>
+  Object.entries(attributes).map(([key, value]) => `${key}: ${value}`).join(' | ');
 
 const parseConnectionType = (value?: string): ConnectionType =>
   connectionTypes.includes(value as ConnectionType) ? (value as ConnectionType) : 'metamore';
@@ -1903,6 +2172,8 @@ const nodeX = (node: GraphNode, width: number) => clamp(node.x ?? width / 2, nod
 
 const nodeY = (node: GraphNode, height: number) => clamp(node.y ?? height / 2, node.radius + 26, height - node.radius - 26);
 
+const graphNodeDisplayName = (node: GraphNode) => node.person?.name ?? node.label;
+
 const polyClass = (polyType: PolyLinkType) => `poly-${normalizeName(polyType).replace(/\s+/g, '-')}`;
 
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
@@ -1921,7 +2192,7 @@ const loadPeople = () => {
   }
 };
 
-// Small subcomponent to render an edge with tooltip handlers
+// Interactive edge renderer for the Policulo graph.
 const EdgeElement = ({
   link,
   sx,
@@ -1933,6 +2204,8 @@ const EdgeElement = ({
   safeId,
   sourceLabel,
   targetLabel,
+  isActive,
+  onSelect,
 }: {
   link: GraphLink;
   sx: number;
@@ -1944,51 +2217,30 @@ const EdgeElement = ({
   safeId: string;
   sourceLabel?: string;
   targetLabel?: string;
+  isActive: boolean;
+  onSelect: () => void;
 }) => {
-  // access NetworkPage's tooltip helpers via DOM events: use custom events on `document`
-  const handleMouseEnter = (e: React.MouseEvent<SVGGElement, MouseEvent>) => {
-    const ev = new CustomEvent('edge-tooltip-show', { detail: { text: link.label, x: e.clientX, y: e.clientY, source: sourceLabel, target: targetLabel } });
-    document.dispatchEvent(ev);
-  };
-
-  const handleMouseMove = (e: React.MouseEvent<SVGGElement, MouseEvent>) => {
-    const ev = new CustomEvent('edge-tooltip-move', { detail: { x: e.clientX, y: e.clientY } });
-    document.dispatchEvent(ev);
-  };
-
-  const handleMouseLeave = () => {
-    const ev = new CustomEvent('edge-tooltip-hide');
-    document.dispatchEvent(ev);
-  };
-
-  const handleClick = (e: React.MouseEvent<SVGGElement, MouseEvent>) => {
-    const ev = new CustomEvent('edge-tooltip-toggle-pin', { detail: { text: link.label, x: e.clientX, y: e.clientY, source: sourceLabel, target: targetLabel } });
-    document.dispatchEvent(ev);
+  const handleKeyDown = (event: KeyboardEvent<SVGGElement>) => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      onSelect();
+    }
   };
 
   return (
-    <g className={`graph-link ${link.className}`} onMouseEnter={handleMouseEnter} onMouseMove={handleMouseMove} onMouseLeave={handleMouseLeave} onClick={handleClick}>
+    <g
+      className={`graph-link ${link.className}${isActive ? ' active' : ''}`}
+      onClick={onSelect}
+      onKeyDown={handleKeyDown}
+      role="button"
+      tabIndex={0}
+      aria-label={`Selecionar aresta ${sourceLabel ?? ''} para ${targetLabel ?? ''}: ${link.label}`}
+    >
+      {link.kind === 'poly'
+        ? <path className="edge-hit-area" d={`M ${sx} ${sy} Q ${midX} ${midY} ${tx} ${ty}`} />
+        : <line className="edge-hit-area" x1={sx} x2={tx} y1={sy} y2={ty} />}
       {link.kind === 'poly' ? <path id={safeId} d={`M ${sx} ${sy} Q ${midX} ${midY} ${tx} ${ty}`} /> : <line x1={sx} x2={tx} y1={sy} y2={ty} />}
-      <title>{link.label}</title>
+      <title>{`${sourceLabel ?? ''} -> ${targetLabel ?? ''}: ${link.label}`}</title>
     </g>
   );
 };
-
-// Listen to custom events inside NetworkPage: attach handlers when module loads
-document.addEventListener('edge-tooltip-show', (ev: Event) => {
-  const detail = (ev as CustomEvent).detail;
-  const e = new CustomEvent('nm-edge-tooltip-show-internal', { detail });
-  document.dispatchEvent(e);
-});
-document.addEventListener('edge-tooltip-move', (ev: Event) => {
-  const detail = (ev as CustomEvent).detail;
-  const e = new CustomEvent('nm-edge-tooltip-move-internal', { detail });
-  document.dispatchEvent(e);
-});
-document.addEventListener('edge-tooltip-hide', () => {
-  document.dispatchEvent(new CustomEvent('nm-edge-tooltip-hide-internal'));
-});
-document.addEventListener('edge-tooltip-toggle-pin', (ev: Event) => {
-  const detail = (ev as CustomEvent).detail;
-  document.dispatchEvent(new CustomEvent('nm-edge-tooltip-toggle-pin-internal', { detail }));
-});
